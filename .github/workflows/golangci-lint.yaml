@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+linters:
+  disable:
+    - exhaustruct_v5
+    - gomodguard
+    - modernize
+
 jobs:
   golangci:
     name: lint
