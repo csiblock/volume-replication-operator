@@ -58,15 +58,13 @@ const (
 
 	promoteRetryOnSecondaryNotReadyRequeue = 10 * time.Second
 	promoteDeferredReplicationInfoRequeue  = 15 * time.Second
-	destinationInfoPendingRequeue          = 60 * time.Second
 )
 
 var (
-	volumePromotionKnownErrors               = []codes.Code{codes.FailedPrecondition}
-	disableReplicationKnownErrors            = []codes.Code{codes.NotFound}
-	getReplicationInfoKnownErrors            = []codes.Code{codes.NotFound}
-	getReplicationDestinationInfoKnownErrors = []codes.Code{codes.NotFound, codes.Unimplemented}
-	promoteRetryableErrors                   = []codes.Code{codes.Unavailable}
+	volumePromotionKnownErrors    = []codes.Code{codes.FailedPrecondition}
+	disableReplicationKnownErrors = []codes.Code{codes.NotFound}
+	getReplicationInfoKnownErrors = []codes.Code{codes.NotFound}
+	promoteRetryableErrors        = []codes.Code{codes.Unavailable}
 )
 
 // VolumeReplicationReconciler reconciles a VolumeReplication object.
@@ -111,14 +109,12 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return reconcile.Result{}, err
 	}
 
-	processedGeneration := instance.Status.ObservedGeneration
-
 	// Get VolumeReplicationClass
 	vrcObj, err := r.getVolumeReplicationClass(ctx, logger, instance.Spec.VolumeReplicationClass)
 	if err != nil {
 		setFailureCondition(instance)
 
-		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error(), false)
+		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error())
 		if uErr != nil {
 			logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -135,7 +131,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		logger.Error(err, "failed to validate parameters of volumeReplicationClass", "VRCName", instance.Spec.VolumeReplicationClass)
 		setFailureCondition(instance)
 
-		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error(), false)
+		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error())
 		if uErr != nil {
 			logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -157,7 +153,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		if err != nil {
 			setFailureCondition(instance)
 
-			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error(), false)
+			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error())
 			if uErr != nil {
 				logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 			}
@@ -186,7 +182,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			logger.Error(pvErr, "failed to get PVC", "PVCName", instance.Spec.DataSource.Name)
 			setFailureCondition(instance)
 
-			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), pvErr.Error(), false)
+			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), pvErr.Error())
 			if uErr != nil {
 				logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 			}
@@ -201,7 +197,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			logger.Error(vgErr, "failed to get VG", "VGName", instance.Spec.DataSource.Name)
 			setFailureCondition(instance)
 
-			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), vgErr.Error(), false)
+			uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), vgErr.Error())
 			if uErr != nil {
 				logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 			}
@@ -215,7 +211,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		logger.Error(err, "given kind not supported", "Kind", instance.Spec.DataSource.Kind)
 		setFailureCondition(instance)
 
-		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error(), false)
+		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), err.Error())
 		if uErr != nil {
 			logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -323,6 +319,13 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return reconcile.Result{}, err
 	}
 
+	if isRamenFlow {
+		err = r.ensureDestinationInfoCondition(ctx, logger, instance)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+
 	// enable replication on every reconcile
 	err = r.enableReplication(logger, replicationSource, replicationHandle, parameters, secret)
 	if err != nil {
@@ -331,7 +334,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 		msg := replication.GetMessageFromError(err)
 
-		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), msg, false)
+		uErr := r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), msg)
 		if uErr != nil {
 			logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -347,8 +350,8 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	switch instance.Spec.ReplicationState {
 	case replicationv1alpha1.Primary:
-		if isRamenFlow && instance.Generation == processedGeneration && !forcePromote {
-			logger.Info("VR spec generation already processed, skipping Promote",
+		if isRamenFlow && instance.Status.State == replicationv1alpha1.PrimaryState && !forcePromote {
+			logger.Info("volume is already primary, skipping Promote",
 				"VRName", instance.Name, "Generation", instance.Generation)
 		} else {
 			if forcePromote {
@@ -370,7 +373,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				logger.Info("volume is not ready to use")
 				// set the status.State to secondary as the
 				// instance.Status.State is primary for the first time.
-				err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), "volume is marked secondary and is degraded", true)
+				err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), "volume is marked secondary and is degraded")
 				if err != nil {
 					return ctrl.Result{}, err
 				}
@@ -397,7 +400,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		logger.Error(replicationErr, "given volume state is not supported", "ReplicationState", instance.Spec.ReplicationState)
 		setFailureCondition(instance)
 
-		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), replicationErr.Error(), false)
+		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), replicationErr.Error())
 		if err != nil {
 			logger.Error(err, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -409,7 +412,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		msg := replication.GetMessageFromError(replicationErr)
 		logger.Error(replicationErr, "failed to Replicate", "ReplicationState", instance.Spec.ReplicationState)
 
-		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), msg, false)
+		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), msg)
 		if err != nil {
 			logger.Error(err, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -437,7 +440,8 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 
 	if forcePromote && instance.Spec.ReplicationState == replicationv1alpha1.Primary {
-		err = r.Status().Update(ctx, instance)
+		err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance),
+			fmt.Sprintf("volume is marked %s", string(instance.Spec.ReplicationState)))
 		if err != nil {
 			logger.Error(err, "failed to persist promoted condition before clearing force-promote label",
 				"VRName", instance.Name)
@@ -458,8 +462,10 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	if requeueForResync {
 		logger.Info("volume is not ready to use, requeuing for resync")
+		// the Replicating condition is reported only for a primary volume
+		instance.Status.Conditions = removeCondition(&instance.Status.Conditions, ConditionReplicating)
 
-		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), "volume is degraded", true)
+		err = r.updateReplicationStatus(ctx, instance, logger, getCurrentReplicationState(instance), "volume is degraded")
 		if err != nil {
 			logger.Error(err, "failed to update volumeReplication status", "VRName", instance.Name)
 		}
@@ -489,7 +495,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			logger.Info("promote just ran this reconcile, deferring GetVolumeReplicationInfo",
 				"VRName", instance.Name, "RequeueAfter", promoteDeferredReplicationInfoRequeue)
 
-			err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg, true)
+			err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg)
 			if err != nil {
 				return ctrl.Result{}, err
 			}
@@ -499,7 +505,12 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 		info, infoErr := r.getVolumeReplicationInfo(instance, logger, replicationSource, replicationHandle, secret)
 		if infoErr != nil {
-			uErr := r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg, true)
+			if !replication.HasKnownGRPCError(infoErr, []codes.Code{codes.Unimplemented}) {
+				setUnknownReplicationCondition(&instance.Status.Conditions, instance.Generation,
+					instance.Spec.DataSource.Kind, infoErr.Error())
+			}
+
+			uErr := r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg)
 			if uErr != nil {
 				logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
 			}
@@ -512,8 +523,6 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			if protoTimestamp != nil {
 				lastSyncTime := metav1.NewTime(protoTimestamp.AsTime())
 				instance.Status.LastSyncTime = &lastSyncTime
-			} else {
-				instance.Status.LastSyncTime = nil
 			}
 
 			protoDuration := info.GetLastSyncDuration()
@@ -531,48 +540,39 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				instance.Status.LastSyncBytes = nil
 			}
 
-			instance.Status.Status = protoReplicationStatusToString(info.GetStatus())
-			instance.Status.StatusMessage = info.GetStatusMessage()
+			setReplicationCondition(instance, info.GetStatusMessage(), info.GetStatus())
 
 			requeueForInfo = true
 		}
 	}
 
-	if isRamenFlow {
-		destInfo, destErr := r.getReplicationDestinationInfo(instance, logger, replicationSource, secret)
-		if destErr != nil {
-			setDestinationInfoFailedCondition(&instance.Status.Conditions, instance.Generation,
-				instance.Spec.DataSource.Kind, destErr.Error())
-		} else if destInfo != nil {
-			replicationDest := destInfo.GetReplicationDestination()
-			if replicationDest != nil {
-				if volDest := replicationDest.GetVolume(); volDest != nil {
-					destinationVolumeID := volDest.GetVolumeId()
-					instance.Status.DestinationVolumeID = destinationVolumeID
-					logger.Info("destination volume id resolved", "VRName", instance.Name, "DestinationVolumeID", destinationVolumeID)
-				}
-
-				setDestinationInfoAvailableCondition(&instance.Status.Conditions, instance.Generation,
-					instance.Spec.DataSource.Kind)
-			} else {
-				instance.Status.DestinationVolumeID = ""
-				setDestinationInfoPendingCondition(&instance.Status.Conditions, instance.Generation,
-					instance.Spec.DataSource.Kind)
-
-				uErr := r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg, true)
-				if uErr != nil {
-					logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
-				}
-
-				logger.Info("destination info not yet available, requeuing", "VRName",
-					instance.Name, "RequeueAfter", destinationInfoPendingRequeue)
-
-				return ctrl.Result{Requeue: true, RequeueAfter: destinationInfoPendingRequeue}, nil
-			}
-		}
+	if instance.Spec.ReplicationState == replicationv1alpha1.Secondary {
+		instance.Status.LastSyncTime = nil
+		// the Replicating condition is reported only for a primary volume
+		instance.Status.Conditions = removeCondition(&instance.Status.Conditions, ConditionReplicating)
 	}
 
-	err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg, true)
+	if isRamenFlow && !isDestinationInfoAvailable(instance) {
+		destinationVolumeID, destErr := r.getReplicationDestinationVolumeID(instance, logger, replicationSource, secret)
+		if destErr != nil {
+			setDestinationInfoFailedCondition(&instance.Status.Conditions, instance.Generation,
+				instance.Spec.DataSource.Kind, replication.GetMessageFromError(destErr))
+
+			uErr := r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg)
+			if uErr != nil {
+				logger.Error(uErr, "failed to update volumeReplication status", "VRName", instance.Name)
+			}
+
+			return ctrl.Result{}, destErr
+		}
+
+		instance.Status.DestinationVolumeID = destinationVolumeID
+		setDestinationInfoAvailableCondition(&instance.Status.Conditions, instance.Generation,
+			instance.Spec.DataSource.Kind)
+		logger.Info("destination volume id resolved", "VRName", instance.Name, "DestinationVolumeID", destinationVolumeID)
+	}
+
+	err = r.updateReplicationStatus(ctx, instance, logger, getReplicationState(instance), msg)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -581,6 +581,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	if requeueForInfo {
 		interval := getInfoReconcileInterval(parameters, logger)
+		logger.Info("requeuing to get replication info", "VRName", instance.Name, "RequeueAfter", interval)
 
 		return ctrl.Result{Requeue: true, RequeueAfter: interval}, nil
 	}
@@ -649,14 +650,10 @@ func (r *VolumeReplicationReconciler) updateReplicationStatus(
 	logger logr.Logger,
 	state replicationv1alpha1.State,
 	message string,
-	markObserved bool,
 ) error {
 	instance.Status.State = state
 	instance.Status.Message = message
-
-	if markObserved {
-		instance.Status.ObservedGeneration = instance.Generation
-	}
+	instance.Status.ObservedGeneration = instance.Generation
 
 	err := r.Status().Update(ctx, instance)
 	if err != nil {
@@ -1011,12 +1008,12 @@ func (r *VolumeReplicationReconciler) getVolumeReplicationInfo(
 	return infoResp, nil
 }
 
-func (r *VolumeReplicationReconciler) getReplicationDestinationInfo(
+func (r *VolumeReplicationReconciler) getReplicationDestinationVolumeID(
 	instance *replicationv1alpha1.VolumeReplication,
 	logger logr.Logger,
 	replicationSource *replicationlib.ReplicationSource,
 	secrets map[string]string,
-) (*replicationlib.GetReplicationDestinationInfoResponse, error) {
+) (string, error) {
 	params := replication.CommonRequestParameters{
 		ReplicationSource: replicationSource,
 		Secrets:           secrets,
@@ -1028,28 +1025,57 @@ func (r *VolumeReplicationReconciler) getReplicationDestinationInfo(
 	resp := vr.GetDestinationInfo()
 
 	if resp.Error != nil {
-		logger.Error(resp.Error, "failed to get replication destination info", "VRName", instance.Name)
+		logger.Error(resp.Error, "failed to get replication destination info, will retry", "VRName", instance.Name)
 
-		if isKnownError := resp.HasKnownGRPCError(getReplicationDestinationInfoKnownErrors); isKnownError {
-			logger.Info("replication destination info not found or not implemented, skipping",
-				"VRName", instance.Name)
-
-			return nil, nil //nolint:nilnil
-		}
-
-		return nil, resp.Error
+		return "", resp.Error
 	}
 
 	destResp, ok := resp.Response.(*replicationlib.GetReplicationDestinationInfoResponse)
-
 	if !ok {
-		err := fmt.Errorf("received response of unexpected type")
-		logger.Error(err, "unable to parse GetReplicationDestinationInfo response", "VRName", instance.Name)
+		err := fmt.Errorf("received response of unexpected type for GetReplicationDestinationInfo")
+		logger.Error(err, "failed to get replication destination info, will retry", "VRName", instance.Name)
 
-		return nil, err
+		return "", err
 	}
 
-	return destResp, nil
+	destinationVolumeID := destResp.GetReplicationDestination().GetVolume().GetVolumeId()
+	if destinationVolumeID == "" {
+		err := fmt.Errorf("replication destination volume ID is empty: the storage reports no remote volume " +
+			"for this volume yet")
+		logger.Error(err, "failed to get replication destination info, will retry", "VRName", instance.Name)
+
+		return "", err
+	}
+
+	return destinationVolumeID, nil
+}
+
+func (r *VolumeReplicationReconciler) ensureDestinationInfoCondition(
+	ctx context.Context,
+	logger logr.Logger,
+	instance *replicationv1alpha1.VolumeReplication,
+) error {
+	if findCondition(instance.Status.Conditions, ConditionDestinationInfoAvailable) != nil {
+		return nil
+	}
+
+	setDestinationInfoPendingCondition(&instance.Status.Conditions, instance.Generation,
+		instance.Spec.DataSource.Kind)
+
+	err := r.Status().Update(ctx, instance)
+	if err != nil {
+		logger.Error(err, "failed to set destination info pending condition", "VRName", instance.Name)
+
+		return err
+	}
+
+	return nil
+}
+
+func isDestinationInfoAvailable(instance *replicationv1alpha1.VolumeReplication) bool {
+	condition := findCondition(instance.Status.Conditions, ConditionDestinationInfoAvailable)
+
+	return condition != nil && condition.Status == metav1.ConditionTrue && instance.Status.DestinationVolumeID != ""
 }
 
 func getInfoReconcileInterval(parameters map[string]string, logger logr.Logger) time.Duration {
@@ -1065,20 +1091,28 @@ func getInfoReconcileInterval(parameters map[string]string, logger logr.Logger) 
 		return defaultScheduleTime
 	}
 
-	return scheduleTime
+	if scheduleTime < 2*time.Minute {
+		logger.Info("scheduling interval is less than 2 minutes, not decreasing it to half")
+
+		return scheduleTime
+	}
+
+	return scheduleTime / 2
 }
 
-func protoReplicationStatusToString(status replicationlib.GetVolumeReplicationInfoResponse_Status) string {
-	switch status {
-	case replicationlib.GetVolumeReplicationInfoResponse_HEALTHY:
-		return "Healthy"
-	case replicationlib.GetVolumeReplicationInfoResponse_DEGRADED:
-		return "Degraded"
-	case replicationlib.GetVolumeReplicationInfoResponse_ERROR:
-		return "Error"
+// setReplicationCondition sets the Replicating condition from the replication status reported by the driver.
+func setReplicationCondition(instance *replicationv1alpha1.VolumeReplication, statusMessage string,
+	replicationStatus replicationlib.GetVolumeReplicationInfoResponse_Status,
+) {
+	switch replicationStatus {
 	case replicationlib.GetVolumeReplicationInfoResponse_UNKNOWN:
-		return "Unknown"
-	default:
-		return "Unknown"
+		setUnknownReplicationCondition(&instance.Status.Conditions, instance.Generation,
+			instance.Spec.DataSource.Kind, statusMessage)
+	case replicationlib.GetVolumeReplicationInfoResponse_HEALTHY:
+		setHealthyReplicationCondition(&instance.Status.Conditions, instance.Generation,
+			instance.Spec.DataSource.Kind, statusMessage)
+	case replicationlib.GetVolumeReplicationInfoResponse_DEGRADED, replicationlib.GetVolumeReplicationInfoResponse_ERROR:
+		setDegradedReplicationCondition(&instance.Status.Conditions, instance.Generation,
+			instance.Spec.DataSource.Kind, statusMessage)
 	}
 }
