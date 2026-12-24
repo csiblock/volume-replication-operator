@@ -85,7 +85,7 @@ func setPromotedCondition(conditions *[]metav1.Condition, observedGeneration int
 		Reason:             NotResyncing,
 		ObservedGeneration: observedGeneration,
 		Status:             metav1.ConditionFalse,
-		Message:            "volume is not resyncing",
+		Message:            MessageNotResyncing,
 	})
 }
 
@@ -110,7 +110,7 @@ func setFailedPromotionCondition(conditions *[]metav1.Condition, observedGenerat
 		Reason:             NotResyncing,
 		ObservedGeneration: observedGeneration,
 		Status:             metav1.ConditionFalse,
-		Message:            "volume is not resyncing",
+		Message:            MessageNotResyncing,
 	})
 }
 
@@ -128,7 +128,7 @@ func setNotDegradedCondition(conditions *[]metav1.Condition, observedGeneration 
 		Reason:             NotResyncing,
 		ObservedGeneration: observedGeneration,
 		Status:             metav1.ConditionFalse,
-		Message:            "volume is not resyncing",
+		Message:            MessageNotResyncing,
 	})
 }
 
@@ -153,7 +153,7 @@ func setDemotedCondition(conditions *[]metav1.Condition, observedGeneration int6
 		Reason:             NotResyncing,
 		ObservedGeneration: observedGeneration,
 		Status:             metav1.ConditionFalse,
-		Message:            "volume is not resyncing",
+		Message:            MessageNotResyncing,
 	})
 }
 
@@ -178,7 +178,7 @@ func setFailedDemotionCondition(conditions *[]metav1.Condition, observedGenerati
 		Reason:             NotResyncing,
 		ObservedGeneration: observedGeneration,
 		Status:             metav1.ConditionFalse,
-		Message:            "volume is not resyncing",
+		Message:            MessageNotResyncing,
 	})
 }
 
