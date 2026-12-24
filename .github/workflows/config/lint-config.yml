@@ -30,6 +30,8 @@ linters:
     - nonamedreturns
     - perfsprint
     - recvcheck
+    - gomodguard
+    - modernize
   settings:
     varnamelen:
       ignore-names:
