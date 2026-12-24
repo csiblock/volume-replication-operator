@@ -24,6 +24,7 @@ linters:
     - testpackage
     - wrapcheck
     - wsl
+    - wsl_v5
     - exhaustruct
     - exhaustruct_v5
     - gocritic

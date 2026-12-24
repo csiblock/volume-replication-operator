@@ -379,7 +379,6 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				}
 
 				return ctrl.Result{
-					Requeue: true,
 					// Setting Requeue time for 15 seconds
 					RequeueAfter: time.Second * 15,
 				}, nil
@@ -422,14 +421,13 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			logger.Info("secondary storage not ready for promotion, requeuing",
 				"VRName", instance.Name, "RequeueAfter", promoteRetryOnSecondaryNotReadyRequeue)
 
-			return ctrl.Result{Requeue: true, RequeueAfter: promoteRetryOnSecondaryNotReadyRequeue}, nil
+			return ctrl.Result{RequeueAfter: promoteRetryOnSecondaryNotReadyRequeue}, nil
 		}
 
 		if (instance.Spec.ReplicationState == replicationv1alpha1.Secondary &&
 			instance.Status.State == replicationv1alpha1.PrimaryState) ||
 			instance.Status.State == replicationv1alpha1.SecondaryState {
 			return ctrl.Result{
-				Requeue: true,
 				// in case of any error during secondary state, or during
 				// demote from primary state, requeue for every 15 seconds.
 				RequeueAfter: time.Second * 15,
@@ -471,7 +469,6 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		}
 
 		return ctrl.Result{
-			Requeue: true,
 			// Setting Requeue time for 30 seconds as the resync can take time
 			// and having default Requeue exponential backoff time can affect
 			// the RTO time.
@@ -500,7 +497,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				return ctrl.Result{}, err
 			}
 
-			return ctrl.Result{Requeue: true, RequeueAfter: promoteDeferredReplicationInfoRequeue}, nil
+			return ctrl.Result{RequeueAfter: promoteDeferredReplicationInfoRequeue}, nil
 		}
 
 		info, infoErr := r.getVolumeReplicationInfo(instance, logger, replicationSource, replicationHandle, secret)
@@ -583,7 +580,7 @@ func (r *VolumeReplicationReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		interval := getInfoReconcileInterval(parameters, logger)
 		logger.Info("requeuing to get replication info", "VRName", instance.Name, "RequeueAfter", interval)
 
-		return ctrl.Result{Requeue: true, RequeueAfter: interval}, nil
+		return ctrl.Result{RequeueAfter: interval}, nil
 	}
 
 	return ctrl.Result{}, nil

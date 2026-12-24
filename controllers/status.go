@@ -44,6 +44,7 @@ const (
 	MessageDestinationInfoFailed    = "failed to get destination info"
 	MessageReplicating              = "is replicating"
 	MessageNotReplicating           = "is not replicating"
+	MessageNotResyncing             = "volume is not resyncing"
 	MessageUnknownReplicationState  = "replication status is unknown"
 )
 
